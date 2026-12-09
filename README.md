@@ -24,18 +24,49 @@ feedback, while low-confidence gradings route to a faculty review queue.
 
 ## Run locally
 
+Prerequisites: Python 3.11+ and Node.js 18+.
+
+**Backend** (terminal 1):
+
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 uvicorn main:app --port 8011
 ```
 
+**Frontend** (terminal 2):
+
 ```bash
 cd frontend
 npm install
-npm run dev   # http://127.0.0.1:5173
+npm run dev   # open http://127.0.0.1:5173
 ```
+
+On Windows, if `python` is not found, use `py` instead
+(`py -m venv .venv`). The frontend proxies `/api` to the backend,
+so keep both terminals running.
+
+## Try it with sample submissions
+
+Generate two ready-made test PDFs (a correct solution and one with a
+hidden edge-case bug), then upload them in the UI:
+
+```bash
+cd backend && python ../samples/generate_samples.py   # writes samples/*.pdf
+```
+
+Expected results: `sample-calculate-total.pdf` → 10/10;
+`sample-factorial.pdf` → 8.5/10 (hidden `factorial(0)` test fails
+with a recursion error, flagged as a weak topic).
+
+## Production deploy (single service)
+
+The backend also serves the built frontend when `frontend/dist`
+exists, so the whole system deploys as one service. A `Dockerfile`
+and a Render blueprint (`render.yaml`) are included; on Render,
+create a Blueprint from this repo and deploy.
 
 ## Enable real LLM grading (optional)
 
