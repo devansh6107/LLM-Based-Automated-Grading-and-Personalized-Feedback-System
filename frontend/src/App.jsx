@@ -54,14 +54,14 @@ function monacoLanguage(language) {
   return map[language] || language || "plaintext";
 }
 
-function PipelineStepper({ activeStage }) {
+function PipelineStepper({ completedStages, activeStage, failedStage }) {
   return (
     <ol className="pipeline" aria-label="Grading pipeline progress">
       {PIPELINE_STAGES.map((stage, index) => {
         const state =
-          activeStage === -1
-            ? "idle"
-            : index < activeStage
+          index === failedStage
+            ? "failed"
+            : completedStages.includes(index)
               ? "done"
               : index === activeStage
                 ? "active"
@@ -69,7 +69,13 @@ function PipelineStepper({ activeStage }) {
         return (
           <li className={`pipeline-stage is-${state}`} key={stage.id}>
             <span className="pipeline-dot">
-              {state === "done" ? <Check size={13} /> : stage.module}
+              {state === "done" ? (
+                <Check size={13} />
+              ) : state === "failed" ? (
+                <X size={13} />
+              ) : (
+                stage.module
+              )}
             </span>
             <span className="pipeline-label">{stage.label}</span>
             <span className="pipeline-detail">{stage.detail}</span>
@@ -177,6 +183,28 @@ function ScoreRing({ percent, total, max }) {
 function GradeDashboard({ grade, role }) {
   const percent = Math.round((grade.total_score / grade.max_score) * 100);
   const confidencePct = Math.round(grade.confidence * 100);
+
+  if (grade.valid_submission === false) {
+    return (
+      <section className="result-card invalid-submission">
+        <div className="result-heading">
+          <div>
+            <h2>
+              <AlertTriangle size={17} /> Not a valid coding submission
+            </h2>
+            <p>{grade.invalid_reason}</p>
+          </div>
+          <span className="chip is-warn"><AlertTriangle size={12} /> Faculty review</span>
+        </div>
+        <p className="invalid-note">
+          No marks were awarded. If this was the wrong file, upload the
+          submission PDF that contains your code.
+          {grade.submission_id ? ` (${grade.submission_id})` : ""}
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section className="result-card">
       <div className="result-heading">
@@ -356,7 +384,11 @@ function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [loadingStage, setLoadingStage] = useState(0);
+  const [completedStages, setCompletedStages] = useState([]);
+  const [activeStage, setActiveStage] = useState(-1);
+  const [failedStage, setFailedStage] = useState(-1);
+  const [loadingText, setLoadingText] = useState("");
+  const [lastFile, setLastFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [role, setRole] = useState("student");
   const [grade, setGrade] = useState(null);
@@ -377,17 +409,8 @@ function App() {
     if (meta) meta.setAttribute("content", theme === "dark" ? "#1d1712" : "#f5efe6");
   }, [theme]);
 
-  // While grading runs, walk the stepper through the stages so the wait
-  // feels like progress instead of a frozen spinner.
-  useEffect(() => {
-    if (!isLoading) return undefined;
-    setLoadingStage(0);
-    const timer = setInterval(
-      () => setLoadingStage((stage) => Math.min(stage + 1, PIPELINE_STAGES.length - 1)),
-      700,
-    );
-    return () => clearInterval(timer);
-  }, [isLoading]);
+  // Stepper ticks are driven by real pipeline checkpoints (extract
+  // response, then grade response) — never by a timer.
 
   useEffect(() => {
     if (grade && gradeRef.current) {
@@ -422,24 +445,67 @@ function App() {
     setError("");
     setResult(null);
     setGrade(null);
+    setCompletedStages([]);
+    setFailedStage(-1);
+    setActiveStage(-1);
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       setError("Please select a PDF file.");
       return;
     }
+    setLastFile(file);
 
     setIsLoading(true);
+    // Phase 1: ingestion + extraction + static analysis (/api/extract).
+    setActiveStage(0);
+    setLoadingText("Reading the PDF and extracting sections and code…");
     const form = new FormData();
     form.append("file", file);
+    let extraction;
     try {
-      const response = await fetch("/api/submissions", { method: "POST", body: form });
+      const response = await fetch("/api/extract", { method: "POST", body: form });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.detail || "Unable to read this PDF.");
+      }
+      extraction = payload;
+      setResult(payload);
+      // Ingestion (0) and Extraction (1) are done; Static analysis (3)
+      // is done when the extraction carries an analysis.
+      setCompletedStages(payload.static_analysis ? [0, 1, 3] : [0, 1]);
+    } catch (requestError) {
+      setFailedStage(0);
+      setActiveStage(-1);
+      setError(
+        requestError.message === "Failed to fetch"
+          ? "The grading service is unavailable. Start the backend and try again."
+          : requestError.message,
+      );
+      setIsLoading(false);
+      return;
+    }
+
+    // Phase 2: rubric, execution, evaluation, scoring, feedback
+    // (/api/grade). These complete together when the grade returns;
+    // until then the Rubric stage shows as the active grading phase.
+    setActiveStage(2);
+    setLoadingText("Grading — running test cases and evaluating against the rubric…");
+    try {
+      const response = await fetch("/api/grade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ extraction, filename: file.name }),
+      });
       const payload = await response.json();
       if (!response.ok) {
         throw new Error(payload.detail || "Unable to grade this PDF.");
       }
-      setResult(payload.extraction);
-      setGrade(payload.grade);
+      setGrade(payload);
+      setCompletedStages(PIPELINE_STAGES.map((_, index) => index));
+      setActiveStage(-1);
       refreshTeacherData();
     } catch (requestError) {
+      setFailedStage(2);
+      setActiveStage(-1);
       setError(
         requestError.message === "Failed to fetch"
           ? "The grading service is unavailable. Start the backend and try again."
@@ -454,10 +520,12 @@ function App() {
     setResult(null);
     setGrade(null);
     setError("");
+    setCompletedStages([]);
+    setActiveStage(-1);
+    setFailedStage(-1);
+    setLastFile(null);
     if (inputRef.current) inputRef.current.value = "";
   }
-
-  const activeStage = isLoading ? loadingStage : grade ? PIPELINE_STAGES.length : result ? 2 : -1;
 
   return (
     <div className="app-shell">
@@ -584,7 +652,7 @@ function App() {
               </span>
               <span className="drop-hint">
                 {isLoading
-                  ? PIPELINE_STAGES[loadingStage].label + " in progress"
+                  ? loadingText
                   : "Graded end to end and stored for faculty review."}
               </span>
               <input
@@ -596,7 +664,20 @@ function App() {
               />
             </button>
 
-            {error && <div className="error-message" role="alert">{error}</div>}
+            {error && (
+              <div className="error-message" role="alert">
+                <span>{error}</span>
+                {lastFile && !isLoading && (
+                  <button
+                    className="retry-button"
+                    type="button"
+                    onClick={() => processFile(lastFile)}
+                  >
+                    Retry grading
+                  </button>
+                )}
+              </div>
+            )}
 
             {result && (
               <div className="file-row">
@@ -622,10 +703,24 @@ function App() {
           </section>
         </section>
 
-        <PipelineStepper activeStage={activeStage} />
+        <PipelineStepper
+          completedStages={completedStages}
+          activeStage={activeStage}
+          failedStage={failedStage}
+        />
 
         <div ref={gradeRef}>
-          {grade && <GradeDashboard grade={grade} role={role} />}
+          {grade ? (
+            <GradeDashboard grade={grade} role={role} />
+          ) : isLoading && result ? (
+            <section className="result-card grading-placeholder" aria-live="polite">
+              <LoaderCircle className="spin" size={20} />
+              <div>
+                <h2>Grading in progress…</h2>
+                <p>Your score, test results and feedback will appear here.</p>
+              </div>
+            </section>
+          ) : null}
         </div>
 
         <SectionsPanel sections={result?.sections} />

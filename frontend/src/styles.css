@@ -225,6 +225,17 @@ h1 { margin-bottom: 10px; font-size: 34px; line-height: 1.12; color: var(--ink);
 }
 .pipeline-stage.is-done .pipeline-dot { background: var(--olive); border-color: var(--olive); color: var(--on-olive); }
 .pipeline-stage.is-active .pipeline-dot { border-color: var(--accent); color: var(--accent-strong); box-shadow: 0 0 0 4px var(--accent-soft); }
+.pipeline-stage.is-failed { opacity: 1; }
+.pipeline-stage.is-failed .pipeline-dot { background: var(--danger); border-color: var(--danger); color: #fff7f2; }
+.pipeline-stage.is-failed .pipeline-label { color: var(--danger); }
+.grading-placeholder { display: flex; align-items: center; gap: 14px; color: var(--accent-strong); }
+.grading-placeholder h2 { margin: 0 0 2px; font-size: 16px; }
+.grading-placeholder p { margin: 0; color: var(--muted); font-size: 13px; }
+.error-message { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.retry-button { flex: none; padding: 6px 12px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.retry-button:hover { background: var(--danger-soft); }
+.invalid-submission { border-color: #ecc9c0; }
+.invalid-note { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .pipeline-label { color: var(--ink); font-size: 10.5px; font-weight: 700; line-height: 1.25; }
 .pipeline-detail { color: var(--muted); font-size: 9.5px; line-height: 1.25; }
 

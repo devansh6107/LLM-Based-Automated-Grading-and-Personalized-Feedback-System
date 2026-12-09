@@ -86,3 +86,14 @@ def test_feedback_mentions_edge_case_for_buggy():
     topics = [t["topic"] for t in buggy["weak_topics"]]
     assert "Edge-case handling" in topics
     assert buggy["student_feedback"]
+
+
+def test_no_code_pdf_is_invalid_submission_not_scored():
+    extraction = extraction_for("")
+    extraction["code_blocks"] = []
+    extraction["sections"]["student_answer"] = ""
+    grade = grade_extraction(extraction, "gym-receipt.pdf")
+    assert grade["valid_submission"] is False
+    assert grade["total_score"] == 0
+    assert grade["needs_faculty_review"] is True
+    assert all(c["marks_awarded"] == 0 for c in grade["criterion_evaluations"])

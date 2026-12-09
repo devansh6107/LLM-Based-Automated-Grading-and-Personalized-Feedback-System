@@ -41,7 +41,9 @@ class EvidenceEvaluator:
         static_analysis: dict[str, Any] | None,
         test_summary: dict[str, Any] | None,
         code: str,
+        question: str = "",
     ) -> list[dict[str, Any]]:
+        question_text = (question or "").lower()
         analysis = static_analysis or {}
         pass_rate = (test_summary or {}).get("pass_rate")
         similarity = analysis.get("structural_similarity")
@@ -81,7 +83,19 @@ class EvidenceEvaluator:
                 if not analysis.get("has_conditional"):
                     fraction = min(fraction, 0.66)
                     errors.append("No conditional handling detected — edge cases are likely unhandled.")
-                if not analysis.get("has_loop") and "sum(" not in code:
+                # Only flag a missing loop when the task actually calls
+                # for iteration/aggregation — recursion (e.g. factorial)
+                # is a valid alternative structure.
+                expects_iteration = any(
+                    word in question_text
+                    for word in ("sum", "total", "list", "each", "all ", "average")
+                )
+                if (
+                    expects_iteration
+                    and not analysis.get("has_loop")
+                    and not analysis.get("has_recursion")
+                    and "sum(" not in code
+                ):
                     errors.append("No loop or aggregation detected for a summation task.")
                 justification = "Structure compared against the reference solution's AST."
             else:  # code quality / style / other criteria
